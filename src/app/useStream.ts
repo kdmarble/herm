@@ -75,8 +75,8 @@ export function useStream(c: Ctx) {
   // message. Prevents TUI lag when many background processes finish
   // in rapid succession (each one otherwise triggers a full React
   // re-render of the Chat transcript).
-  const procs = useRef<{ texts: string[]; timer: ReturnType<typeof setTimeout> | null }>(
-    { texts: [], timer: null },
+  const procs = useRef<{ texts: string[]; seen: Set<string>; timer: ReturnType<typeof setTimeout> | null }>(
+    { texts: [], seen: new Set(), timer: null },
   )
 
   const flush = useCallback(() => {
@@ -92,6 +92,7 @@ export function useStream(c: Ctx) {
     if (n.timer) { clearTimeout(n.timer); n.timer = null }
     if (!n.texts.length) return
     const batch = n.texts.splice(0)
+    n.seen.clear()
     const lines = batch.map(t => `  ${formatProcessNotification(t)}`)
     ctx.current.dispatch({
       kind: "system",
@@ -166,6 +167,10 @@ export function useStream(c: Ctx) {
       onStatus: (text) => x.setStatus(text),
       onProcessNotification: (text) => {
         const n = procs.current
+        // Skip exact duplicates — prevents spam when the same process
+        // status fires repeatedly between tool-call boundaries.
+        if (n.seen.has(text)) return
+        n.seen.add(text)
         n.texts.push(text)
         if (n.timer) clearTimeout(n.timer)
         n.timer = setTimeout(flushProcs, 500)
